@@ -1,0 +1,10 @@
+version: "3.8"
+services:
+  app:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - ADMIN_PASS=${ADMIN_PASS:-change_this_strong_password}
+    volumes:
+      - ./data.db:/app/data.db

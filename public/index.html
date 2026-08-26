@@ -1,0 +1,51 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>卡密兑换</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 640px; margin: 40px auto; padding: 0 20px; }
+    input, button { padding: 8px; font-size: 16px; }
+    .result { margin-top: 20px; padding: 10px; border-radius: 4px; }
+    .ok { background:#e6ffed; border:1px solid #b3f0c6; }
+    .err { background:#fff0f0; border:1px solid #ffb3b3; }
+  </style>
+</head>
+<body>
+  <h1>卡密兑换</h1>
+  <p>请输入卡密进行兑换：</p>
+  <input id="code" placeholder="输入卡密" style="width:80%"/>
+  <button id="redeemBtn">兑换</button>
+
+  <div id="res" class="result" style="display:none"></div>
+
+  <script>
+    document.getElementById('redeemBtn').onclick = async () => {
+      const code = document.getElementById('code').value.trim();
+      if (!code) { alert('请输入卡密'); return; }
+      const resDiv = document.getElementById('res');
+      resDiv.style.display = 'none';
+      try {
+        const resp = await fetch('/api/redeem', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({ code })
+        });
+        const data = await resp.json();
+        resDiv.style.display = 'block';
+        if (data.ok) {
+          resDiv.className = 'result ok';
+          resDiv.textContent = `兑换成功！${data.value ? '面值/返回信息：' + data.value : ''}`;
+        } else {
+          resDiv.className = 'result err';
+          resDiv.textContent = `兑换失败：${data.error || '未知错误'}`;
+        }
+      } catch (e) {
+        resDiv.style.display = 'block';
+        resDiv.className = 'result err';
+        resDiv.textContent = '网络或服务器错误';
+      }
+    };
+  </script>
+</body>
+</html>

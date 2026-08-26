@@ -1,0 +1,156 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>卡密管理</title>
+  <style>
+    body { font-family: Arial, sans-serif; max-width: 900px; margin: 20px auto; padding: 0 20px; }
+    input, select, button, textarea { padding: 6px; font-size: 14px; }
+    table { width:100%; border-collapse: collapse; margin-top:10px;}
+    th,td { border:1px solid #ddd; padding:8px; text-align:left; }
+    th { background:#f4f4f4; }
+    .small { font-size:12px; color:#666; }
+  </style>
+</head>
+<body>
+  <h1>卡密管理（管理员页面）</h1>
+
+  <div id="loginBox">
+    <p>请输入管理员密码登录：</p>
+    <input id="passwd" type="password" placeholder="管理员密码" />
+    <button id="login">登录</button>
+    <div id="loginRes" class="small"></div>
+  </div>
+
+  <div id="adminArea" style="display:none">
+    <button id="logoutBtn">退出登录</button>
+    <h2>生成卡密</h2>
+    <div>
+      数量: <input id="genCount" type="number" value="10" style="width:80px" />
+      前缀: <input id="genPrefix" type="text" value="COUPON-" />
+      随机长度: <input id="genLen" type="number" value="8" style="width:80px" />
+      面值/备注: <input id="genValue" type="text" value="100元" />
+      过期天数(0=永不过期): <input id="genExpire" type="number" value="0" style="width:80px" />
+      一次性: <select id="genOneTime"><option value="true" selected>是</option><option value="false">否</option></select>
+      <button id="genBtn">生成</button>
+    </div>
+
+    <h3>现有卡密（最新）</h3>
+    <button id="refreshBtn">刷新列表</button>
+    <button id="exportBtn">导出 JSON</button>
+    <button id="cleanupUsed">删除已用</button>
+    <button id="cleanupExpired">删除过期</button>
+    <button id="cleanupAll">删除全部（慎）</button>
+
+    <table id="codesTbl">
+      <thead><tr><th>ID</th><th>卡密</th><th>面值</th><th>一次性</th><th>已用</th><th>过期时间</th></tr></thead>
+      <tbody></tbody>
+    </table>
+
+    <h3>兑换日志（最新）</h3>
+    <button id="refreshLogs">刷新日志</button>
+    <table id="logsTbl">
+      <thead><tr><th>ID</th><th>卡密</th><th>时间</th><th>结果</th></tr></thead><tbody></tbody>
+    </table>
+  </div>
+
+  <script>
+    async function doPost(url, data) {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify(data)
+      });
+      return res.json();
+    }
+
+    document.getElementById('login').onclick = async () => {
+      const p = document.getElementById('passwd').value;
+      const r = await doPost('/api/admin/login', { password: p });
+      if (r.ok) {
+        document.getElementById('loginBox').style.display = 'none';
+        document.getElementById('adminArea').style.display = '';
+        loadCodes();
+        loadLogs();
+      } else {
+        document.getElementById('loginRes').textContent = r.error || '登录失败';
+      }
+    };
+
+    document.getElementById('logoutBtn').onclick = async () => {
+      await doPost('/api/admin/logout', {});
+      document.getElementById('adminArea').style.display = 'none';
+      document.getElementById('loginBox').style.display = '';
+    };
+
+    document.getElementById('genBtn').onclick = async () => {
+      const payload = {
+        count: Number(document.getElementById('genCount').value) || 1,
+        prefix: document.getElementById('genPrefix').value || '',
+        length: Number(document.getElementById('genLen').value) || 8,
+        value: document.getElementById('genValue').value || '',
+        expire_days: Number(document.getElementById('genExpire').value) || 0,
+        one_time: document.getElementById('genOneTime').value === 'true'
+      };
+      const r = await doPost('/api/generate', payload);
+      if (r.ok) {
+        alert('生成成功：' + r.created.length + ' 张');
+        loadCodes();
+      } else {
+        alert('生成失败：' + (r.error || JSON.stringify(r)));
+      }
+    };
+
+    async function loadCodes() {
+      const r = await fetch('/api/codes');
+      if (r.status === 401) { alert('未登录或权限不���'); return; }
+      const data = await r.json();
+      const tbody = document.querySelector('#codesTbl tbody');
+      tbody.innerHTML = '';
+      data.codes.forEach(c => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${c.id}</td><td>${c.code}</td><td>${c.value||''}</td><td>${c.one_time? '是':'否'}</td><td>${c.used? '是':'否'}</td><td>${c.expire_at? new Date(c.expire_at*1000).toLocaleString() : '无'}</td>`;
+        tbody.appendChild(tr);
+      });
+    }
+    document.getElementById('refreshBtn').onclick = loadCodes;
+
+    document.getElementById('exportBtn').onclick = () => {
+      window.location = '/api/export';
+    };
+
+    document.getElementById('cleanupUsed').onclick = async () => {
+      if (!confirm('确认删除所有已用卡密吗？')) return;
+      const r = await doPost('/api/cleanup', { action: 'remove_used' });
+      alert('已删除: ' + (r.deleted||0));
+      loadCodes();
+    };
+    document.getElementById('cleanupExpired').onclick = async () => {
+      if (!confirm('确认删除所有过期卡密吗？')) return;
+      const r = await doPost('/api/cleanup', { action: 'remove_expired' });
+      alert('已删除: ' + (r.deleted||0));
+      loadCodes();
+    };
+    document.getElementById('cleanupAll').onclick = async () => {
+      if (!confirm('极危险：确认删除全部卡密吗？')) return;
+      const r = await doPost('/api/cleanup', { action: 'remove_all' });
+      alert('已删除: ' + (r.deleted||0));
+      loadCodes();
+    };
+
+    async function loadLogs() {
+      const r = await fetch('/api/redeem-logs');
+      if (r.status === 401) return;
+      const data = await r.json();
+      const tbody = document.querySelector('#logsTbl tbody');
+      tbody.innerHTML = '';
+      data.logs.forEach(l => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td>${l.id}</td><td>${l.code}</td><td>${new Date(l.timestamp*1000).toLocaleString()}</td><td>${l.result}</td>`;
+        tbody.appendChild(tr);
+      });
+    }
+    document.getElementById('refreshLogs').onclick = loadLogs;
+  </script>
+</body>
+</html>
